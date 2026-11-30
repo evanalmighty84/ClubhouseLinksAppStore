@@ -106,7 +106,7 @@ struct EventsView: View {
                         Button {
                             showingEventVerification = true
                         } label: {
-                            Label(eventToken.isEmpty ? "Verify phone to create events or RSVP" : "Refresh event verification",
+                            Label(eventToken.isEmpty ? "Verify phone to see resident events, create or RSVP" : "Refresh event verification",
                                   systemImage: "checkmark.shield")
                                 .font(.subheadline.bold())
                                 .frame(maxWidth: .infinity)
@@ -152,6 +152,7 @@ struct EventsView: View {
                 await refreshEventRole()
 
                 await viewModel.loadEvents(
+                    eventToken: supportResidentMode ? "" : eventToken,
                     residentId:
                     residentId,
                     isHoaBoardMember:
@@ -193,6 +194,7 @@ struct EventsView: View {
             await refreshEventRole()
 
             await viewModel.loadEvents(
+                eventToken: supportResidentMode ? "" : eventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -219,6 +221,7 @@ struct EventsView: View {
                 Task {
 
                     await viewModel.loadEvents(
+                        eventToken: supportResidentMode ? "" : eventToken,
                         residentId:
                         residentId,
                         isHoaBoardMember:
@@ -234,6 +237,7 @@ struct EventsView: View {
             EventAccessVerificationView(residentId: residentId) { token in
                 eventToken = token
                 showingEventVerification = false
+                Task { await viewModel.loadEvents(eventToken: token, residentId: residentId, isHoaBoardMember: isHoaBoardViewActive) }
             }
         }
     }
@@ -925,6 +929,7 @@ struct EventsView: View {
                 Task {
 
                     await viewModel.loadEvents(
+                        eventToken: supportResidentMode ? "" : eventToken,
                         residentId:
                         residentId,
                         isHoaBoardMember:
@@ -1002,6 +1007,7 @@ struct EventsView: View {
         Task {
 
             await viewModel.loadEvents(
+                eventToken: supportResidentMode ? "" : eventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -1020,6 +1026,7 @@ struct EventsView: View {
         Task {
 
             await viewModel.loadEvents(
+                eventToken: supportResidentMode ? "" : eventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -1186,6 +1193,8 @@ View {
     @State private var minimumAttendees = ""
     @State private var maximumAttendees = ""
     @State private var allowGuests = true
+    @State private var hasDeadline = false
+    @State private var rsvpDeadline = Date().addingTimeInterval(12 * 60 * 60)
 
     @State
     private var title = ""
@@ -1289,6 +1298,10 @@ View {
                             TextField("Minimum attendees (optional)", text: $minimumAttendees).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                             TextField("Maximum attendees (optional)", text: $maximumAttendees).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                             Toggle("Allow additional family members / guests", isOn: $allowGuests).tint(.cyan)
+                            Toggle("Set RSVP deadline", isOn: $hasDeadline).tint(.cyan)
+                            if hasDeadline {
+                                DatePicker("RSVP deadline", selection: $rsvpDeadline, displayedComponents: [.date, .hourAndMinute])
+                            }
                         }
 
                         if !errorMessage
@@ -1937,6 +1950,7 @@ View {
                 minimumAttendees: minimumAttendees,
                 maximumAttendees: maximumAttendees,
                 allowGuests: allowGuests,
+                rsvpDeadline: hasDeadline ? rsvpDeadline : nil,
                 residentId:
                 residentId,
                 title:
@@ -3723,6 +3737,7 @@ ObservableObject {
     }
 
     func loadEvents(
+    eventToken: String = "",
     residentId: Int,
     isHoaBoardMember: Bool
     ) async {
@@ -3751,6 +3766,7 @@ ObservableObject {
             events =
             try await service
             .fetchEvents(
+                eventToken: eventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -3789,6 +3805,7 @@ private struct NeighborhoodEventsService {
     )!
 
     func fetchEvents(
+    eventToken: String = "",
     residentId: Int,
     isHoaBoardMember: Bool
     ) async throws
@@ -3821,6 +3838,7 @@ private struct NeighborhoodEventsService {
 
         request.httpMethod =
         "GET"
+        if !eventToken.isEmpty { request.setValue("Bearer \(eventToken)", forHTTPHeaderField: "Authorization") }
 
         request.timeoutInterval =
         30
@@ -3878,6 +3896,7 @@ private struct NeighborhoodEventsService {
     minimumAttendees: String,
     maximumAttendees: String,
     allowGuests: Bool,
+    rsvpDeadline: Date?,
     residentId: Int,
     title: String,
     description: String,
@@ -3940,6 +3959,7 @@ private struct NeighborhoodEventsService {
         payload["organizer_type"] = official ? "board" : "resident"
         payload["rsvp_enabled"] = true
         payload["allow_guests"] = allowGuests
+        if let rsvpDeadline { payload["rsvp_deadline"] = formatter.string(from: rsvpDeadline) }
         if !minimumAttendees.isEmpty { payload["minimum_attendees"] = minimumAttendees }
         if !maximumAttendees.isEmpty { payload["maximum_attendees"] = maximumAttendees }
 
