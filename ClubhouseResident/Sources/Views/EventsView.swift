@@ -42,6 +42,9 @@ struct EventsView: View {
     @State
     private var showingCreateEvent = false
 
+    @State private var eventToken = ""
+    @State private var showingEventVerification = false
+
     private var isSignedIn: Bool {
 
         residentId > 0 &&
@@ -99,6 +102,22 @@ struct EventsView: View {
                     spacing: 22
                 ) {
 
+                    if isSignedIn && !supportResidentMode {
+                        Button {
+                            showingEventVerification = true
+                        } label: {
+                            Label(eventToken.isEmpty ? "Verify phone to create events or RSVP" : "Refresh event verification",
+                                  systemImage: "checkmark.shield")
+                                .font(.subheadline.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(12)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.cyan)
+                        if !eventToken.isEmpty {
+                            Text("Event access verified").font(.caption).foregroundStyle(.cyan)
+                        }
+                    }
                     if isSignedIn &&
                     !hasResolvedEventRole {
 
@@ -140,7 +159,16 @@ struct EventsView: View {
                 )
             }
         }
+        .environment(\.communityEventToken, supportResidentMode ? "" : eventToken)
+        .onChange(of: supportResidentMode) { _ in
+            eventToken = ""
+            showingCreateEvent = false
+            showingEventVerification = false
+        }
         .task(id: residentId) {
+            eventToken = ""
+            showingCreateEvent = false
+            showingEventVerification = false
 
             guard isSignedIn else {
 
@@ -177,6 +205,8 @@ struct EventsView: View {
         ) {
 
             CreateNeighborhoodEventView(
+                token: eventToken,
+                official: isHoaBoardViewActive,
                 residentId:
                 residentId,
                 neighborhoodName:
@@ -199,6 +229,12 @@ struct EventsView: View {
             .presentationDetents([
                 .large
             ])
+        }
+        .sheet(isPresented: $showingEventVerification) {
+            EventAccessVerificationView(residentId: residentId) { token in
+                eventToken = token
+                showingEventVerification = false
+            }
         }
     }
 
@@ -283,6 +319,19 @@ struct EventsView: View {
         ) {
 
             ResidentEventsIntroCard()
+            if !supportResidentMode {
+                Button {
+                    showingCreateEvent = true
+                } label: {
+                    Label("Create a Neighborhood Event", systemImage: "calendar.badge.plus")
+                        .font(.headline.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .disabled(eventToken.isEmpty)
+            }
             if isHoaBoardMember &&
             hoaResidentPreviewMode {
 
@@ -526,6 +575,7 @@ struct EventsView: View {
             .buttonStyle(
                 .plain
             )
+            .disabled(supportResidentMode || eventToken.isEmpty)
 
             EventsCalendarCard(
                 events:
@@ -1128,9 +1178,14 @@ View {
     @Environment(\.dismiss)
     private var dismiss
 
+    let token: String
+    let official: Bool
     let residentId: Int
     let neighborhoodName: String
     let onPublished: () -> Void
+    @State private var minimumAttendees = ""
+    @State private var maximumAttendees = ""
+    @State private var allowGuests = true
 
     @State
     private var title = ""
@@ -1201,6 +1256,7 @@ View {
 
     private var canPublish: Bool {
 
+        !token.isEmpty &&
         !cleanTitle.isEmpty &&
         !cleanDescription.isEmpty &&
         !isPublishing &&
@@ -1227,6 +1283,13 @@ View {
                         eventTextFields
 
                         eventDateAndTimeFields
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(official ? "Official community event" : "Resident-organized event").foregroundStyle(.cyan)
+                            TextField("Minimum attendees (optional)", text: $minimumAttendees).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                            TextField("Maximum attendees (optional)", text: $maximumAttendees).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                            Toggle("Allow additional family members / guests", isOn: $allowGuests).tint(.cyan)
+                        }
 
                         if !errorMessage
                         .isEmpty {
@@ -1869,6 +1932,11 @@ View {
 
             _ = try await service
             .createEvent(
+                token: token,
+                official: official,
+                minimumAttendees: minimumAttendees,
+                maximumAttendees: maximumAttendees,
+                allowGuests: allowGuests,
                 residentId:
                 residentId,
                 title:
@@ -3142,6 +3210,10 @@ View {
                     2
                 )
             }
+            if event.attendeeCount != nil {
+                CommunityEventRsvpView(event: event)
+                    .id(event.uniqueId)
+            }
         }
         .padding()
         .frame(
@@ -3336,6 +3408,13 @@ Decodable {
     let eventDescription: String?
     let imageURL: String?
     let eventSource: String?
+    var attendeeCount: Int?
+    var organizerType: String?
+    var minimumAttendees: Int?
+    var maximumAttendees: Int?
+    var rsvpEnabled: Bool?
+    var allowGuests: Bool?
+    var rsvpDeadline: Date?
     var uniqueId: String {
 
         let source =
@@ -3360,6 +3439,13 @@ Decodable {
         case eventDescription = "description"
         case imageURL = "image_url"
         case eventSource = "event_source"
+        case attendeeCount = "attendee_count"
+        case organizerType = "organizer_type"
+        case minimumAttendees = "minimum_attendees"
+        case maximumAttendees = "maximum_attendees"
+        case rsvpEnabled = "rsvp_enabled"
+        case allowGuests = "allow_guests"
+        case rsvpDeadline = "rsvp_deadline"
     }
 
     var isPast: Bool {
@@ -3787,6 +3873,11 @@ private struct NeighborhoodEventsService {
     }
 
     func createEvent(
+    token: String,
+    official: Bool,
+    minimumAttendees: String,
+    maximumAttendees: String,
+    allowGuests: Bool,
     residentId: Int,
     title: String,
     description: String,
@@ -3800,7 +3891,7 @@ private struct NeighborhoodEventsService {
         let url =
         baseURL
         .appendingPathComponent(
-            "server/resident_function/api/hoaBoardMembers/\(residentId)/events"
+            "server/resident_function/api/residents/\(residentId)/community-events"
         )
 
         let formatter =
@@ -3846,6 +3937,12 @@ private struct NeighborhoodEventsService {
             true
         ]
 
+        payload["organizer_type"] = official ? "board" : "resident"
+        payload["rsvp_enabled"] = true
+        payload["allow_guests"] = allowGuests
+        if !minimumAttendees.isEmpty { payload["minimum_attendees"] = minimumAttendees }
+        if !maximumAttendees.isEmpty { payload["maximum_attendees"] = maximumAttendees }
+
         if let imageBase64,
         !imageBase64.isEmpty {
 
@@ -3863,6 +3960,7 @@ private struct NeighborhoodEventsService {
 
         request.httpMethod =
         "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         request.timeoutInterval =
         60
@@ -4197,5 +4295,172 @@ private extension UIImage {
                 )
             )
         }
+    }
+}
+
+
+// Event credentials live in this screen's memory, not in resident preferences.
+// Support previews receive an empty credential and cannot perform writes.
+private struct CommunityEventTokenKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+private extension EnvironmentValues {
+    var communityEventToken: String {
+        get { self[CommunityEventTokenKey.self] }
+        set { self[CommunityEventTokenKey.self] = newValue }
+    }
+}
+
+private enum CommunityEventAccess {
+    static func request(_ path: String, body: [String: Any]? = nil, token: String = "") async throws -> [String: Any] {
+        let base = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/residents/")!
+        let url = base.appendingPathComponent(path)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode),
+              object["success"] as? Bool != false else {
+            throw NSError(domain: "CommunityEvent", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: object["error"] as? String ?? "Event request failed."])
+        }
+        return object
+    }
+}
+
+private struct EventAccessVerificationView: View {
+    let residentId: Int
+    let onVerified: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var phone = ""
+    @State private var code = ""
+    @State private var sent = false
+    @State private var busy = false
+    @State private var error = ""
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text("Verify the phone number registered to your resident account before creating an event or signing up.")
+                TextField("Resident phone", text: $phone)
+                    .keyboardType(.phonePad)
+                    .disabled(busy || sent)
+                if sent {
+                    TextField("SMS verification code", text: $code)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                Button(sent ? "Verify" : "Send code") {
+                    Task { await submit() }
+                }
+                .disabled(busy || phone.isEmpty || (sent && code.isEmpty))
+                if sent {
+                    Button("Use a different phone") { sent = false; code = ""; error = "" }.disabled(busy)
+                }
+            }
+            .navigationTitle("Verify event access")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(busy)
+                }
+            }
+        }
+    }
+    @MainActor private func submit() async {
+        busy = true; error = ""
+        defer { busy = false }
+        do {
+            if !sent {
+                _ = try await CommunityEventAccess.request("send-verification", body: ["phone": phone])
+                sent = true
+            } else {
+                let result = try await CommunityEventAccess.request("check-verification",
+                    body: ["phone": phone, "code": code, "event_resident_id": residentId])
+                guard let token = result["event_access_token"] as? String, !token.isEmpty else {
+                    error = "Phone does not match this approved resident account."; return
+                }
+                onVerified(token)
+            }
+        } catch let failure { error = failure.localizedDescription }
+    }
+}
+
+private struct CommunityEventRsvpView: View {
+    let event: NeighborhoodEvent
+    @Environment(\.communityEventToken) private var token
+    @AppStorage("residentId") private var residentId = 0
+    @AppStorage("supportResidentMode") private var supportMode = false
+    @State private var going = false
+    @State private var guests = 0
+    @State private var loaded = false
+    @State private var busy = false
+    @State private var error = ""
+    @State private var updatedCount: Int?
+    private var count: Int { updatedCount ?? event.attendeeCount ?? 0 }
+    private var closed: Bool { event.startsAt <= Date() || (event.rsvpDeadline.map { $0 <= Date() } ?? false) }
+    private var path: String { "\(residentId)/community-events/\(event.id)/rsvp" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(event.organizerType == "resident" ? "Resident-organized event" : "Official community event")
+                .font(.caption.bold()).foregroundStyle(.cyan)
+            Label("\(count) people attending", systemImage: "person.2.fill")
+                .font(.headline).foregroundStyle(.cyan)
+            if let minimum = event.minimumAttendees {
+                Text(count >= minimum ? "Minimum attendance reached" : "\(minimum - count) more needed to reach \(minimum)")
+                    .font(.caption).foregroundStyle(.white)
+            }
+            if let maximum = event.maximumAttendees { Text("Capacity: \(maximum)").font(.caption) }
+            if !supportMode && event.rsvpEnabled == true && event.status == "published" {
+                if token.isEmpty {
+                    if !closed { Text("Verify your phone above to RSVP.").font(.caption) }
+                } else if loaded {
+                    if !closed && event.allowGuests != false {
+                        Stepper("Additional guests: \(guests)", value: $guests, in: 0...20).disabled(busy)
+                    }
+                    if !closed {
+                        Button(going ? "Update my RSVP" : "Count Me In!") {
+                            Task { await save(true) }
+                        }
+                        .buttonStyle(.borderedProminent).tint(.cyan).disabled(busy)
+                    }
+                    if going {
+                        Button("Cancel my RSVP") { Task { await save(false) } }
+                            .buttonStyle(.bordered).disabled(busy)
+                    }
+                }
+            }
+            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+        }
+        .task(id: "\(residentId)-\(event.id)-\(token)") {
+            loaded = false; error = ""
+            guard !supportMode, !token.isEmpty, event.rsvpEnabled == true, event.status == "published" else { return }
+            do {
+                let result = try await CommunityEventAccess.request(path, token: token)
+                let rsvp = result["rsvp"] as? [String: Any] ?? [:]
+                going = rsvp["status"] as? String == "going"
+                guests = rsvp["guest_count"] as? Int ?? 0
+                loaded = true
+            } catch let failure { error = failure.localizedDescription }
+        }
+        .onChange(of: event.attendeeCount) { _ in updatedCount = nil }
+    }
+    @MainActor private func save(_ join: Bool) async {
+        guard !supportMode, !token.isEmpty else { return }
+        busy = true; error = ""
+        defer { busy = false }
+        do {
+            let result = try await CommunityEventAccess.request(path,
+                body: ["status": join ? "going" : "cancelled", "guest_count": join ? guests : 0], token: token)
+            updatedCount = result["attendee_count"] as? Int
+            going = join
+            if !join { guests = 0 }
+        } catch let failure { error = failure.localizedDescription }
     }
 }
