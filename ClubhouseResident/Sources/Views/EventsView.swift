@@ -43,6 +43,15 @@ struct EventsView: View {
     private var showingCreateEvent = false
 
     @State private var eventToken = ""
+    @AppStorage("vendorId") private var supportVendorId = 0
+    @ObservedObject private var supportAdmin = SupportAdminAccess.shared
+    @State private var adminKey = ""
+    @State private var adminError = ""
+    @State private var adminBusy = false
+    @State private var showingAdminVerification = false
+    private var adminActive: Bool { supportResidentMode && supportVendorId == 35 && supportAdmin.valid(for: residentId) }
+    private var effectiveEventToken: String { supportResidentMode ? (adminActive ? supportAdmin.eventToken : "") : eventToken }
+    private var eventReadOnly: Bool { supportResidentMode && !adminActive }
     @State private var showingEventVerification = false
 
     private var isSignedIn: Bool {
@@ -102,6 +111,12 @@ struct EventsView: View {
                     spacing: 22
                 ) {
 
+                    if isSignedIn && supportResidentMode && supportVendorId == 35 {
+                        Button(adminActive ? "Refresh administrator access" : "Enable administrator access") {
+                            adminKey = ""; adminError = ""; showingAdminVerification = true
+                        }.buttonStyle(.bordered).tint(.cyan)
+                        if adminActive { Text("Administrator event access · notifications suppressed").font(.caption).foregroundStyle(.cyan) }
+                    }
                     if isSignedIn && !supportResidentMode {
                         Button {
                             showingEventVerification = true
@@ -152,7 +167,7 @@ struct EventsView: View {
                 await refreshEventRole()
 
                 await viewModel.loadEvents(
-                    eventToken: supportResidentMode ? "" : eventToken,
+                    eventToken: effectiveEventToken,
                     residentId:
                     residentId,
                     isHoaBoardMember:
@@ -160,8 +175,9 @@ struct EventsView: View {
                 )
             }
         }
-        .environment(\.communityEventToken, supportResidentMode ? "" : eventToken)
+        .environment(\.communityEventToken, effectiveEventToken)
         .onChange(of: supportResidentMode) { _ in
+            supportAdmin.clear()
             eventToken = ""
             showingCreateEvent = false
             showingEventVerification = false
@@ -194,7 +210,7 @@ struct EventsView: View {
             await refreshEventRole()
 
             await viewModel.loadEvents(
-                eventToken: supportResidentMode ? "" : eventToken,
+                eventToken: effectiveEventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -207,7 +223,7 @@ struct EventsView: View {
         ) {
 
             CreateNeighborhoodEventView(
-                token: eventToken,
+                token: effectiveEventToken,
                 official: isHoaBoardViewActive,
                 residentId:
                 residentId,
@@ -221,7 +237,7 @@ struct EventsView: View {
                 Task {
 
                     await viewModel.loadEvents(
-                        eventToken: supportResidentMode ? "" : eventToken,
+                        eventToken: effectiveEventToken,
                         residentId:
                         residentId,
                         isHoaBoardMember:
@@ -232,6 +248,26 @@ struct EventsView: View {
             .presentationDetents([
                 .large
             ])
+        }
+        .sheet(isPresented: $showingAdminVerification) {
+            NavigationStack {
+                Form {
+                    SecureField("Administrator key", text: $adminKey)
+                    if !adminError.isEmpty { Text(adminError).foregroundStyle(.red) }
+                    Button("Verify administrator") {
+                        Task {
+                            adminBusy = true
+                            defer { adminBusy = false }
+                            do {
+                                try await supportAdmin.verify(vendorId: supportVendorId, residentId: residentId, key: adminKey)
+                                adminKey = ""; showingAdminVerification = false
+                                await viewModel.loadEvents(eventToken: effectiveEventToken, residentId: residentId, isHoaBoardMember: isHoaBoardViewActive)
+                            } catch { adminError = error.localizedDescription }
+                        }
+                    }.disabled(adminBusy || adminKey.isEmpty)
+                    Button("Cancel") { adminKey = ""; showingAdminVerification = false }.disabled(adminBusy)
+                }.navigationTitle("Administrator access")
+            }
         }
         .sheet(isPresented: $showingEventVerification) {
             EventAccessVerificationView(residentId: residentId) { token in
@@ -323,7 +359,7 @@ struct EventsView: View {
         ) {
 
             ResidentEventsIntroCard()
-            if !supportResidentMode {
+            if !eventReadOnly {
                 Button {
                     showingCreateEvent = true
                 } label: {
@@ -334,7 +370,7 @@ struct EventsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.cyan)
-                .disabled(eventToken.isEmpty)
+                .disabled(effectiveEventToken.isEmpty)
             }
             if isHoaBoardMember &&
             hoaResidentPreviewMode {
@@ -579,7 +615,7 @@ struct EventsView: View {
             .buttonStyle(
                 .plain
             )
-            .disabled(supportResidentMode || eventToken.isEmpty)
+            .disabled(eventReadOnly || effectiveEventToken.isEmpty)
 
             EventsCalendarCard(
                 events:
@@ -929,7 +965,7 @@ struct EventsView: View {
                 Task {
 
                     await viewModel.loadEvents(
-                        eventToken: supportResidentMode ? "" : eventToken,
+                        eventToken: effectiveEventToken,
                         residentId:
                         residentId,
                         isHoaBoardMember:
@@ -1007,7 +1043,7 @@ struct EventsView: View {
         Task {
 
             await viewModel.loadEvents(
-                eventToken: supportResidentMode ? "" : eventToken,
+                eventToken: effectiveEventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -1026,7 +1062,7 @@ struct EventsView: View {
         Task {
 
             await viewModel.loadEvents(
-                eventToken: supportResidentMode ? "" : eventToken,
+                eventToken: effectiveEventToken,
                 residentId:
                 residentId,
                 isHoaBoardMember:
@@ -4437,7 +4473,7 @@ private struct CommunityEventRsvpView: View {
                     .font(.caption).foregroundStyle(.white)
             }
             if let maximum = event.maximumAttendees { Text("Capacity: \(maximum)").font(.caption) }
-            if !supportMode && event.rsvpEnabled == true && event.status == "published" {
+            if (!supportMode || !token.isEmpty) && event.rsvpEnabled == true && event.status == "published" {
                 if token.isEmpty {
                     if !closed { Text("Verify your phone above to RSVP.").font(.caption) }
                 } else if loaded {
@@ -4460,7 +4496,7 @@ private struct CommunityEventRsvpView: View {
         }
         .task(id: "\(residentId)-\(event.id)-\(token)") {
             loaded = false; error = ""
-            guard !supportMode, !token.isEmpty, event.rsvpEnabled == true, event.status == "published" else { return }
+            guard !token.isEmpty, event.rsvpEnabled == true, event.status == "published" else { return }
             do {
                 let result = try await CommunityEventAccess.request(path, token: token)
                 let rsvp = result["rsvp"] as? [String: Any] ?? [:]
@@ -4472,7 +4508,7 @@ private struct CommunityEventRsvpView: View {
         .onChange(of: event.attendeeCount) { _ in updatedCount = nil }
     }
     @MainActor private func save(_ join: Bool) async {
-        guard !supportMode, !token.isEmpty else { return }
+        guard !token.isEmpty else { return }
         busy = true; error = ""
         defer { busy = false }
         do {
