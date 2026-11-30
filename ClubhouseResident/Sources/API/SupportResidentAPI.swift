@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 struct SupportResident: Codable, Identifiable {
     let id: Int
