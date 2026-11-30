@@ -289,7 +289,7 @@ struct AccountSettingsView: View {
             NavigationStack {
                 BoardResidentDirectoryView(
                     boardId: activeResidentId,
-                    token: viewingResident ? "" : boardAccessToken
+                    token: viewingResident ? (vendorId == 35 && SupportAdminAccess.shared.valid(for: activeResidentId) ? SupportAdminAccess.shared.boardToken : "") : boardAccessToken
                 )
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
