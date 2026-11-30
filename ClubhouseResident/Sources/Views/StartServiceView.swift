@@ -32,7 +32,8 @@ struct StartServiceView: View {
         "Plumbing",
         "Electrical",
         "Cleaning",
-        "General Contractor"
+        "General Contractor",
+        "Food Trucks"
     ]
 
     private var needsAddress: Bool {
@@ -55,6 +56,8 @@ struct StartServiceView: View {
             return ["Light Install", "Outlet Repair", "Panel Work", "Ceiling Fan"]
         case "Cleaning":
             return ["House Cleaning", "Deep Cleaning", "Move Out Cleaning", "Window Cleaning"]
+        case "Food Trucks":
+            return ["Community Event", "Private Party", "Food Truck Booking"]
         default:
             return ["General Repair", "Remodeling", "Handyman", "Project Estimate"]
         }
