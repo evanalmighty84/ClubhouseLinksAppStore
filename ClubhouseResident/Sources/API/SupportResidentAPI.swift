@@ -327,3 +327,35 @@ final class SupportResidentAPI {
         }
     }
 }
+
+// Scoped, in-memory support administrator credentials. Never persisted.
+@MainActor final class SupportAdminAccess: ObservableObject {
+    static let shared = SupportAdminAccess()
+    @Published private(set) var residentId = 0
+    @Published private(set) var eventToken = ""
+    @Published private(set) var boardToken = ""
+    private(set) var expiresAt = Date.distantPast
+    func clear() { residentId = 0; eventToken = ""; boardToken = ""; expiresAt = .distantPast }
+    func valid(for id: Int) -> Bool {
+        id > 0 && residentId == id && !eventToken.isEmpty && expiresAt > Date()
+    }
+    func verify(vendorId: Int, residentId: Int, key: String) async throws {
+        guard vendorId == 35, let device = SupportResidentAPI.shared.storedDeviceToken,
+              let url = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/vendors/35/support-admin/session")
+        else { throw SupportResidentAPIError.noDeviceToken }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["device_token":device,"resident_id":residentId,"admin_key":key])
+        let (data,response) = try await URLSession.shared.data(for: request)
+        let json = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let token = json["event_access_token"] as? String, !token.isEmpty else {
+            throw SupportResidentAPIError.server(json["error"] as? String ?? "Administrator verification failed.")
+        }
+        self.residentId = residentId
+        eventToken = token
+        boardToken = json["board_access_token"] as? String ?? ""
+        expiresAt = Date().addingTimeInterval(14 * 60)
+    }
+}
