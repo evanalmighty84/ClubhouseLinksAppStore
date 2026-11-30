@@ -315,6 +315,7 @@ struct SupportResidentPickerView: View {
              * These resident values are temporary local
              * support-view values.
              */
+            SupportAdminAccess.shared.clear()
             residentId = resident.id
             firstName =
             resident.first_name ?? ""
