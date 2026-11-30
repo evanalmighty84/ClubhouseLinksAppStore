@@ -9,6 +9,36 @@ struct AccountSettingsView: View {
     @AppStorage("supportResidentMode") private var supportResidentMode = false
     @AppStorage("supportResidentId") private var supportResidentId = 0
     @State private var isHoaBoardMember = false
+    @State private var vendorCommunities: [VendorCommunity] = []
+    @State private var vendorCommunityStatus = "Loading partnerships…"
+
+    private struct VendorCommunity: Decodable, Identifiable {
+        let id: Int
+        let name: String
+        let city: String?
+        let state: String?
+    }
+    private struct VendorCommunityResponse: Decodable {
+        struct Profile: Decodable { let communities: [VendorCommunity] }
+        let vendor: Profile
+    }
+
+    @MainActor private func loadVendorCommunities() async {
+        vendorCommunities = []
+        vendorCommunityStatus = "Loading partnerships…"
+        guard isVendorSettings, let url = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/vendors/\(vendorId)/profile") else { return }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let profile = try JSONDecoder().decode(VendorCommunityResponse.self, from: data)
+            guard !Task.isCancelled else { return }
+            vendorCommunities = profile.vendor.communities
+            vendorCommunityStatus = "No active community partnerships."
+        } catch {
+            guard !Task.isCancelled else { return }
+            vendorCommunityStatus = "Unable to load partnerships. Please reopen Account Settings."
+        }
+    }
     @AppStorage("residentBoardAccessToken") private var boardAccessToken = ""
     @State private var showingBoardDirectory = false
     @State private var liveProfileAddress: String?
@@ -156,6 +186,21 @@ struct AccountSettingsView: View {
                     settingsCard
 
                     accountInfoCard
+                    if isVendorSettings {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Your Community Partnerships").font(.title2.bold()).foregroundStyle(.white)
+                            if vendorCommunities.isEmpty {
+                                Text(vendorCommunityStatus).foregroundStyle(.white.opacity(0.75))
+                            }
+                            ForEach(vendorCommunities) { community in
+                                infoRow(title: community.name, value: [community.city, community.state].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+                            }
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                    }
 
                     if isHoaBoardMember {
                         VStack(alignment: .leading, spacing: 12) {
@@ -270,6 +315,9 @@ struct AccountSettingsView: View {
                 }
                 .padding()
             }
+        }
+        .task(id: isVendorSettings ? vendorId : 0) {
+            await loadVendorCommunities()
         }
         .task(id: activeResidentId) {
             await fetchLiveAccountRole()
