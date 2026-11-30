@@ -674,6 +674,7 @@ struct ContactView: View {
         "Plumbing",
         "Electrical",
         "Landscaping",
+        "Food Trucks",
         "General Contractor"
     ]
 
@@ -3063,6 +3064,9 @@ struct ContactView: View {
         case "roofing", "roofer", "roofing_contractor":
             return "roofer"
 
+        case "food_truck", "food_trucks":
+            return "food_truck"
+
         case "general_contractor", "generalcontractor":
             return "general_contractor"
 
@@ -3078,6 +3082,9 @@ struct ContactView: View {
 
         case "general_contractor":
             return "General Contractor"
+
+        case "food_truck":
+            return "Food Trucks"
 
         case "pool_service":
             return "Pool Service"
