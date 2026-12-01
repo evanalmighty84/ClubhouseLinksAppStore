@@ -54,9 +54,12 @@ struct EventsView: View {
     private var eventReadOnly: Bool { supportResidentMode && !adminActive }
     @State private var showingEventVerification = false
 
+    @AppStorage("accountType") private var accountType = ""
+    private var isVendorEvents: Bool { !supportResidentMode && (accountType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "vendor" || supportVendorId > 0) }
+
     private var isSignedIn: Bool {
 
-        residentId > 0 &&
+        !isVendorEvents && residentId > 0 &&
         (
         residentIsSignedUp ||
         supportResidentMode
@@ -69,7 +72,7 @@ struct EventsView: View {
     }
 
     private var isHoaBoardViewActive: Bool {
-        isHoaBoardMember &&
+        !isVendorEvents && isHoaBoardMember &&
         !hoaResidentPreviewMode
     }
 
@@ -286,7 +289,9 @@ struct EventsView: View {
 
         header
 
-        if isSignedIn {
+        if isVendorEvents {
+            SignedOutEventsPromotion(vendorId: supportVendorId).id(supportVendorId)
+        } else if isSignedIn {
 
             signedInEvents
 
@@ -2239,15 +2244,17 @@ View {
 // MARK: - Signed-Out Promotional Content
 
 private struct SignedOutEventsPromotion: View {
+    var vendorId: Int = 0
+    @State private var showingSamples = false
     @State private var events: [NeighborhoodEvent] = []
     @State private var loading = true
     @State private var error = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Explore sample neighborhood events")
+            Text(vendorId > 0 && !showingSamples ? "Your community partnerships" : "Explore sample neighborhood events")
                 .font(.title2.bold()).foregroundStyle(.white)
-            Text("See what your community could look like. Create an account to view your own neighborhood's events, create gatherings and RSVP.")
+            Text(vendorId > 0 ? (showingSamples ? "Explore examples of neighborhood gatherings." : "Upcoming official events from the communities you serve.") : "See what your community could look like. Create an account to view your own neighborhood's events, create gatherings and RSVP.")
                 .foregroundStyle(.white.opacity(0.78))
             if loading {
                 ProgressView().tint(.cyan)
@@ -2255,13 +2262,13 @@ private struct SignedOutEventsPromotion: View {
                 Text(error).foregroundStyle(.white.opacity(0.8))
                 Button("Retry") { Task { await load() } }.tint(.cyan)
             } else if events.isEmpty {
-                Text("No upcoming sample events.").foregroundStyle(.white.opacity(0.8))
+                Text(vendorId > 0 && !showingSamples ? "No upcoming community partnership events." : "No upcoming sample events.").foregroundStyle(.white.opacity(0.8))
             }
             ForEach(events) { event in
                 NeighborhoodEventCard(event: event)
             }
         }
-        .task { await load() }
+        .task(id: vendorId) { await load() }
     }
 
     @MainActor private func load() async {
@@ -2269,9 +2276,14 @@ private struct SignedOutEventsPromotion: View {
         error = ""
         defer { loading = false }
         do {
-            events = try await NeighborhoodEventsService().fetchDemoEvents()
+            showingSamples = false
+            events = try await NeighborhoodEventsService().fetchDemoEvents(vendorId: vendorId)
+            if vendorId > 0 && events.isEmpty {
+                showingSamples = true
+                events = try await NeighborhoodEventsService().fetchDemoEvents()
+            }
         } catch {
-            self.error = "Unable to load sample events."
+            self.error = vendorId > 0 ? "Unable to load community events." : "Unable to load sample events."
         }
     }
 }
@@ -3740,8 +3752,9 @@ private struct NeighborhoodEventsService {
         "https://crm-function-app-5d4de511071d.herokuapp.com"
     )!
 
-    func fetchDemoEvents() async throws -> [NeighborhoodEvent] {
-        let url = baseURL.appendingPathComponent("server/resident_function/api/residents/demo-events")
+    func fetchDemoEvents(vendorId: Int = 0) async throws -> [NeighborhoodEvent] {
+        let path = vendorId > 0 ? "server/resident_function/api/residents/vendor-public-events/\(vendorId)" : "server/resident_function/api/residents/demo-events"
+        let url = baseURL.appendingPathComponent(path)
         let (data, response) = try await URLSession.shared.data(from: url)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw EventsAPIError.invalidResponse
