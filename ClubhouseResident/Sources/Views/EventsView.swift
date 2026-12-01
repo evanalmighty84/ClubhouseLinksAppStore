@@ -2053,7 +2053,7 @@ View {
     private let imageURL =
     URL(
         string:
-        "https://res.cloudinary.com/drna15e8q/image/upload/v1786591993/vendorevents_ypasxe.jpg"
+        "https://res.cloudinary.com/drna15e8q/image/upload/v1796101214/Neighborhood_Pool_Party_at_Sunset_d7g8i4.png"
     )
 
     var body: some View {
