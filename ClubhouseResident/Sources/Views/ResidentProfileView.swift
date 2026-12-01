@@ -1369,12 +1369,14 @@ struct ResidentProfileView: View {
                         AsyncImage(url: logoURL) { phase in
                             switch phase {
                             case .success(let logo):
-                                logo
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 200)
-                                    .background(.white)
+                                GeometryReader { geometry in
+                                    logo
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: geometry.size.width, height: geometry.size.height)
+                                        .clipped()
+                                }
+                                .frame(height: 200)
                             case .empty:
                                 ProgressView()
                                     .tint(.cyan)
