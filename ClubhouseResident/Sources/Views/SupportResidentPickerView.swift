@@ -32,6 +32,7 @@ struct SupportResidentPickerView: View {
     @AppStorage("residentNeighborhoodName")
     private var neighborhoodName = ""
 
+    @State private var vendorPreview = false
     @State private var searchText = ""
     @State private var residents: [SupportResident] = []
 
@@ -48,6 +49,15 @@ struct SupportResidentPickerView: View {
                     .font(.largeTitle.bold())
                     .foregroundStyle(.white)
 
+                    if vendorId == 35 {
+                        Picker("Account", selection: $vendorPreview) {
+                            Text("Residents").tag(false)
+                            Text("Vendors").tag(true)
+                        }.pickerStyle(.segmented)
+                    }
+                    if vendorPreview && vendorId == 35 {
+                        SupportVendorPreviewView()
+                    } else {
                     Text(
                         "Search for the resident account you want to troubleshoot."
                     )
@@ -123,6 +133,7 @@ struct SupportResidentPickerView: View {
                                 residentRow(resident)
                             }
                         }
+                    }
                     }
                 }
                 .padding()
@@ -340,5 +351,106 @@ struct SupportResidentPickerView: View {
             errorMessage =
             error.localizedDescription
         }
+    }
+}
+
+// Separate read-only view: never changes the signed-in vendor or device registration.
+private struct SupportVendorPreviewView: View {
+    struct Community: Decodable, Identifiable {
+        let id: Int
+        let name: String
+        let city: String?
+        let state: String?
+    }
+    struct Vendor: Decodable, Identifiable {
+        let id: Int
+        let company_name: String
+        let contact_name: String?
+        let category: String
+        let description: String?
+        let logo_url: String?
+        let communities: [Community]
+    }
+    struct Response: Decodable {
+        let vendors: [Vendor]?
+        let error: String?
+    }
+    @State private var query = ""
+    @State private var key = ""
+    @State private var vendors: [Vendor] = []
+    @State private var selected: Vendor?
+    @State private var error = ""
+    @State private var busy = false
+
+    var body: some View {
+        if let vendor = selected {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Vendor preview · Read only").foregroundStyle(.cyan)
+                    Text(vendor.company_name).font(.largeTitle.bold()).foregroundStyle(.white)
+                    if let raw = vendor.logo_url, let url = URL(string: raw) {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: { ProgressView() }
+                        .frame(maxHeight: 180)
+                    }
+                    Text("Account Info").font(.title2.bold()).foregroundStyle(.white)
+                    info("Account Type", "Vendor")
+                    info("Vendor ID", String(vendor.id))
+                    info("Company", vendor.company_name)
+                    info("Contact Name", vendor.contact_name ?? "Not set")
+                    info("Service", vendor.category.replacingOccurrences(of: "_", with: " ").capitalized)
+                    Text("Your Community Partnerships").font(.title2.bold()).foregroundStyle(.white)
+                    if vendor.communities.isEmpty { Text("No active community partnerships.").foregroundStyle(.white) }
+                    ForEach(vendor.communities) { community in
+                        info(community.name, [community.city, community.state].compactMap { $0 }.joined(separator: ", "))
+                    }
+                    Button("Return to vendor search") { selected = nil }.buttonStyle(.bordered).tint(.cyan)
+                }.padding().background(.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 20))
+            }
+        } else {
+            Text("Inspect vendor account information and partnerships without changing your login.").foregroundStyle(.white.opacity(0.8))
+            SecureField("Administrator key", text: $key).textFieldStyle(.roundedBorder)
+            TextField("Company, contact name or vendor ID", text: $query).textFieldStyle(.roundedBorder)
+            Button("Search vendors") { Task { await search() } }.buttonStyle(.borderedProminent).tint(.cyan).disabled(busy || key.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+            if busy { ProgressView().tint(.cyan) }
+            if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+            ScrollView {
+                ForEach(vendors) { vendor in
+                    Button {
+                        selected = vendor
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(vendor.company_name).font(.headline)
+                            Text("Vendor ID: \(vendor.id) · \(vendor.communities.count) partnerships").font(.caption)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                    }.buttonStyle(.bordered).tint(.cyan)
+                }
+            }
+        }
+    }
+    private func info(_ label: String, _ value: String) -> some View {
+        HStack { Text(label).foregroundStyle(.cyan); Spacer(); Text(value).foregroundStyle(.white) }
+    }
+    @MainActor private func search() async {
+        guard let device = SupportResidentAPI.shared.storedDeviceToken,
+              let url = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/vendors/35/support-vendors/search") else {
+            error = "Authorized support device required."; return
+        }
+        busy = true; error = ""; vendors = []
+        defer { busy = false; key = "" }
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["device_token": device, "admin_key": key, "search": query])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try JSONDecoder().decode(Response.self, from: data)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                error = decoded.error ?? "Vendor preview unavailable."; return
+            }
+            vendors = decoded.vendors ?? []
+            if vendors.isEmpty { error = "No vendors matched that search." }
+        } catch { self.error = "Unable to load vendor previews." }
     }
 }
