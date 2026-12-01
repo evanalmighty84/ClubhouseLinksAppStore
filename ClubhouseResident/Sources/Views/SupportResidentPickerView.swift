@@ -370,13 +370,17 @@ private struct SupportVendorPreviewView: View {
         let description: String?
         let logo_url: String?
         let communities: [Community]
+        let request_count: Int?
+        let new_request_count: Int?
+        let project_count: Int?
     }
     struct Response: Decodable {
         let vendors: [Vendor]?
         let error: String?
     }
+    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var key = ""
+    @State private var tab = "Home"
     @State private var vendors: [Vendor] = []
     @State private var selected: Vendor?
     @State private var error = ""
@@ -384,7 +388,22 @@ private struct SupportVendorPreviewView: View {
 
     var body: some View {
         if let vendor = selected {
-            ScrollView {
+            VStack(spacing: 12) {
+                Text("SUPPORT MODE · Read only").font(.caption.bold()).foregroundStyle(.orange)
+                Text("Viewing \(vendor.company_name)").font(.headline).foregroundStyle(.white)
+                HStack {
+                    Button("Switch Vendor") { selected = nil; tab = "Home" }
+                    Spacer()
+                    Button("Return to Aspen") { dismiss() }
+                }.tint(.cyan)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(["Home", "Events", "Jobs Submitted", "Service Requests", "Account"], id: \.self) { item in
+                            Button(item) { tab = item }.buttonStyle(.bordered).tint(tab == item ? .cyan : .gray)
+                        }
+                    }
+                }
+                ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Vendor preview · Read only").foregroundStyle(.cyan)
                     Text(vendor.company_name).font(.largeTitle.bold()).foregroundStyle(.white)
@@ -394,6 +413,28 @@ private struct SupportVendorPreviewView: View {
                         } placeholder: { ProgressView() }
                         .frame(maxHeight: 180)
                     }
+                    if tab == "Home" {
+                        Text("Clubhouse Links").font(.title.bold()).foregroundStyle(.white)
+                        Text(vendor.description ?? "").foregroundStyle(.white.opacity(0.8))
+                        info("New service requests", String(vendor.new_request_count ?? 0))
+                        info("Completed projects", String(vendor.project_count ?? 0))
+                    } else if tab == "Events" {
+                        Text("Community Events").font(.title2.bold()).foregroundStyle(.white)
+                        Text("Community partnerships").foregroundStyle(.cyan)
+                        ForEach(vendor.communities) { community in
+                            info(community.name, [community.city, community.state].compactMap { $0 }.joined(separator: ", "))
+                        }
+                        Text("Live event details are not available in this support preview.").foregroundStyle(.white.opacity(0.7))
+                    } else if tab == "Jobs Submitted" {
+                        Text("Jobs Submitted").font(.title2.bold()).foregroundStyle(.white)
+                        info("Approved completed projects", String(vendor.project_count ?? 0))
+                        Text("Customer details and editing are disabled in this preview.").foregroundStyle(.white.opacity(0.7))
+                    } else if tab == "Service Requests" {
+                        Text("Service Requests").font(.title2.bold()).foregroundStyle(.white)
+                        info("Total requests", String(vendor.request_count ?? 0))
+                        info("New requests", String(vendor.new_request_count ?? 0))
+                        Text("Customer details and request actions are disabled in this preview.").foregroundStyle(.white.opacity(0.7))
+                    } else {
                     Text("Account Info").font(.title2.bold()).foregroundStyle(.white)
                     info("Account Type", "Vendor")
                     info("Vendor ID", String(vendor.id))
@@ -405,20 +446,20 @@ private struct SupportVendorPreviewView: View {
                     ForEach(vendor.communities) { community in
                         info(community.name, [community.city, community.state].compactMap { $0 }.joined(separator: ", "))
                     }
-                    Button("Return to vendor search") { selected = nil }.buttonStyle(.bordered).tint(.cyan)
+                    }
                 }.padding().background(.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 20))
             }
+            }
         } else {
-            Text("Inspect vendor account information and partnerships without changing your login.").foregroundStyle(.white.opacity(0.8))
-            SecureField("Administrator key", text: $key).textFieldStyle(.roundedBorder)
-            TextField("Company, contact name or vendor ID", text: $query).textFieldStyle(.roundedBorder)
-            Button("Search vendors") { Task { await search() } }.buttonStyle(.borderedProminent).tint(.cyan).disabled(busy || key.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+            Text("Search for a vendor to preview their account.").foregroundStyle(.white.opacity(0.8))
+            TextField("Company, contact name, phone or ID", text: $query).textFieldStyle(.roundedBorder)
+            Button("Search vendors") { Task { await search() } }.buttonStyle(.borderedProminent).tint(.cyan).disabled(busy || query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
             if busy { ProgressView().tint(.cyan) }
             if !error.isEmpty { Text(error).foregroundStyle(.orange) }
             ScrollView {
                 ForEach(vendors) { vendor in
                     Button {
-                        selected = vendor
+                        tab = "Home"; selected = vendor
                     } label: {
                         VStack(alignment: .leading) {
                             Text(vendor.company_name).font(.headline)
@@ -438,12 +479,12 @@ private struct SupportVendorPreviewView: View {
             error = "Authorized support device required."; return
         }
         busy = true; error = ""; vendors = []
-        defer { busy = false; key = "" }
+        defer { busy = false }
         do {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["device_token": device, "admin_key": key, "search": query])
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["device_token": device, "search": query])
             let (data, response) = try await URLSession.shared.data(for: request)
             let decoded = try JSONDecoder().decode(Response.self, from: data)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
