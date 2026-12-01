@@ -2238,140 +2238,40 @@ View {
 
 // MARK: - Signed-Out Promotional Content
 
-private struct SignedOutEventsPromotion:
-View {
-
-    private let gold =
-    Color(
-        red: 1.0,
-        green: 0.76,
-        blue: 0.18
-    )
+private struct SignedOutEventsPromotion: View {
+    @State private var events: [NeighborhoodEvent] = []
+    @State private var loading = true
+    @State private var error = ""
 
     var body: some View {
-
-        VStack(
-            alignment: .leading,
-            spacing: 20
-        ) {
-
-            Image(
-                "foodtruck"
-            )
-            .resizable()
-            .scaledToFill()
-            .frame(
-                maxWidth:
-                .infinity
-            )
-            .frame(
-                height: 250
-            )
-            .clipped()
-            .overlay(
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        .black.opacity(
-                            0.30
-                        )
-                    ],
-                    startPoint:
-                    .top,
-                    endPoint:
-                    .bottom
-                )
-            )
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius: 22
-                )
-            )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: 22
-                )
-                .stroke(
-                    LinearGradient(
-                        colors: [
-                            .cyan,
-                            .purple
-                        ],
-                        startPoint:
-                        .topLeading,
-                        endPoint:
-                        .bottomTrailing
-                    ),
-                    lineWidth: 1.5
-                )
-            )
-
-            VStack(
-                alignment: .leading,
-                spacing: 12
-            ) {
-
-                Text(
-                    "Meet the Community"
-                )
-                .font(
-                    .title2.bold()
-                )
-                .foregroundStyle(
-                    .white
-                )
-
-                Text(
-                    """
-                    Community events bring residents, local businesses, and neighborhood leaders together.
-                    """
-                )
-                .font(
-                    .body
-                )
-                .foregroundStyle(
-                    .white.opacity(
-                        0.78
-                    )
-                )
-                .fixedSize(
-                    horizontal: false,
-                    vertical: true
-                )
-
-                Text(
-                    """
-                    Create an account with your community invite code to see events scheduled for your neighborhood.
-                    """
-                )
-                .font(
-                    .body.bold()
-                )
-                .foregroundStyle(
-                    gold
-                )
-                .fixedSize(
-                    horizontal: false,
-                    vertical: true
-                )
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Explore sample neighborhood events")
+                .font(.title2.bold()).foregroundStyle(.white)
+            Text("See what your community could look like. Create an account to view your own neighborhood's events, create gatherings and RSVP.")
+                .foregroundStyle(.white.opacity(0.78))
+            if loading {
+                ProgressView().tint(.cyan)
+            } else if !error.isEmpty {
+                Text(error).foregroundStyle(.white.opacity(0.8))
+                Button("Retry") { Task { await load() } }.tint(.cyan)
+            } else if events.isEmpty {
+                Text("No upcoming sample events.").foregroundStyle(.white.opacity(0.8))
             }
-            .padding()
-            .frame(
-                maxWidth:
-                .infinity,
-                alignment:
-                .leading
-            )
-            .background(
-                .white.opacity(
-                    0.07
-                )
-            )
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius: 20
-                )
-            )
+            ForEach(events) { event in
+                NeighborhoodEventCard(event: event)
+            }
+        }
+        .task { await load() }
+    }
+
+    @MainActor private func load() async {
+        loading = true
+        error = ""
+        defer { loading = false }
+        do {
+            events = try await NeighborhoodEventsService().fetchDemoEvents()
+        } catch {
+            self.error = "Unable to load sample events."
         }
     }
 }
@@ -3839,6 +3739,15 @@ private struct NeighborhoodEventsService {
         string:
         "https://crm-function-app-5d4de511071d.herokuapp.com"
     )!
+
+    func fetchDemoEvents() async throws -> [NeighborhoodEvent] {
+        let url = baseURL.appendingPathComponent("server/resident_function/api/residents/demo-events")
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw EventsAPIError.invalidResponse
+        }
+        return try makeEventsDecoder().decode(NeighborhoodEventsEnvelope.self, from: data).events
+    }
 
     func fetchEvents(
     eventToken: String = "",
