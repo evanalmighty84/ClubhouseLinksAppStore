@@ -4434,11 +4434,12 @@ private struct CommunityEventRsvpView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showingAttendees = false } } }
                     .task {
                         attendeeNames = []; attendeeError = ""
-                        guard !token.isEmpty else { attendeeError = "Verify your phone in Events to view attendees."; return }
+                        let readToken = supportMode ? token : (token.isEmpty ? ResidentDirectoryCredential.token(for: residentId) : token)
+                        guard !readToken.isEmpty else { attendeeError = supportMode ? "Enable administrator access in Events." : "Sign in again to refresh your resident session."; return }
                         attendeeLoading = true
                         defer { attendeeLoading = false }
                         do {
-                            let result = try await CommunityEventAccess.request("\(residentId)/community-events/\(event.id)/attendees", token: token)
+                            let result = try await CommunityEventAccess.request("\(residentId)/community-events/\(event.id)/attendees", token: readToken)
                             let rows = result["attendees"] as? [[String: Any]] ?? []
                             attendeeNames = rows.map { row in
                                 let name = row["name"] as? String ?? "Resident"
