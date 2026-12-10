@@ -1729,7 +1729,6 @@ struct ContactView: View {
 
                 if supportResidentMode && vendorId == 35 && !directoryAdmin.valid(for: residentId) && neighborSearchText.count >= 2 {
                     CommunitySupportReadAuthorization(residentId: residentId)
-                        .onChange(of: directoryAdmin.eventToken) { _, _ in Task { await searchNeighbors() } }
                 } else if !neighborSearchError.isEmpty {
 
                     Text(
