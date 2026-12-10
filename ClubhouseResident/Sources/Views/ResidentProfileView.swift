@@ -1409,11 +1409,27 @@ VStack(
 spacing: 14
 ) {
 
-Image(
-"neighborhood-projects-placeholder"
-)
-.resizable()
-.scaledToFill()
+Group {
+    if neighborhoodName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Marina Vista Estates") == .orderedSame,
+       let url = URL(string: "https://res.cloudinary.com/drna15e8q/image/upload/v1796879335/Marina_Vista_Poolside_Sunset_Poster_iz5qxg.png") {
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFit()
+            case .empty:
+                ProgressView().tint(.cyan)
+            case .failure:
+                Image(systemName: "house.and.flag").font(.largeTitle).foregroundStyle(.cyan)
+            @unknown default:
+                Image(systemName: "house").font(.largeTitle).foregroundStyle(.cyan)
+            }
+        }
+    } else {
+        Image("neighborhood-projects-placeholder")
+            .resizable()
+            .scaledToFill()
+    }
+}
 .frame(
 maxWidth:
 .infinity
