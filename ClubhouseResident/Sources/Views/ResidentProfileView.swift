@@ -601,27 +601,6 @@ struct ResidentProfileView: View {
                         $showingAccountSettings
                     )
 
-                    /*
-                     * Show the resident's home directly
-                     * underneath the updates.
-                     */
-                    if !address
-                    .trimmingCharacters(
-                        in: .whitespacesAndNewlines
-                    )
-                    .isEmpty {
-
-                        AppleLookAroundCard(
-                            address: address
-                        )
-                        .frame(height: 180)
-                        .clipShape(
-                            RoundedRectangle(
-                                cornerRadius: 22
-                            )
-                        )
-                    }
-
                     Text(
                         "Clubhouse Links is your portal to everyday home service contractors who have been used and trusted by your neighbors."
                     )
@@ -660,6 +639,7 @@ struct ResidentProfileView: View {
                         neighborProjectsCardBack
 
                         FlyingBirdHeroView(
+                            address: address,
                             completedProjects:
                             completedProjects,
                             completedProjectsLoading:
@@ -671,6 +651,7 @@ struct ResidentProfileView: View {
                     } else {
 
                         FlyingBirdHeroView(
+                            address: address,
                             completedProjects:
                             completedProjects,
                             completedProjectsLoading:
@@ -1766,6 +1747,7 @@ Text(
 
 struct AppleLookAroundCard: View {
     let address: String
+    var height: CGFloat = 110
 
     @State private var lookAroundScene: MKLookAroundScene?
     @State private var isLoading = true
@@ -1775,7 +1757,7 @@ struct AppleLookAroundCard: View {
         ZStack {
             if let lookAroundScene {
                 LookAroundControllerView(scene: lookAroundScene)
-                .frame(height: 110)
+                .frame(height: height)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .overlay(
@@ -1818,7 +1800,7 @@ struct AppleLookAroundCard: View {
                 .foregroundStyle(.white.opacity(0.75))
             }
         }
-        .frame(height: 110)
+        .frame(height: height)
         .frame(maxWidth: .infinity)
     }
 
