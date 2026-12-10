@@ -1727,7 +1727,10 @@ struct ContactView: View {
                 }
 
 
-                if !neighborSearchError.isEmpty {
+                if supportResidentMode && vendorId == 35 && !directoryAdmin.valid(for: residentId) && neighborSearchText.count >= 2 {
+                    CommunitySupportReadAuthorization(residentId: residentId)
+                        .onChange(of: directoryAdmin.eventToken) { _, _ in Task { await searchNeighbors() } }
+                } else if !neighborSearchError.isEmpty {
 
                     Text(
                         neighborSearchError
@@ -2538,7 +2541,7 @@ struct ContactView: View {
 
         guard !validNeighborToken.isEmpty else {
             neighborSearchResults = []
-            neighborSearchError = supportResidentMode ? "Enable administrator access in Events to search neighbors." : "Sign in again to refresh your resident session."
+            neighborSearchError = supportResidentMode ? "Authorize this support session to search neighbors." : "Sign in again to refresh your resident session."
             return
         }
         neighborSearchLoading = true
