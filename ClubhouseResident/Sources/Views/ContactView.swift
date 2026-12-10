@@ -140,6 +140,13 @@ struct ContactView: View {
 
     @State
     private var neighborSearchError = ""
+    @State private var neighborAccessToken = ""
+    @State private var neighborVerifiedResidentId = 0
+    @State private var showingNeighborVerification = false
+    private var validNeighborToken: String {
+        !supportResidentMode && neighborVerifiedResidentId == residentId ? neighborAccessToken : ""
+    }
+
 
     @FocusState
     private var neighborSearchFocused: Bool
@@ -1389,6 +1396,10 @@ struct ContactView: View {
                     .cyan
                 )
 
+                if validNeighborToken.isEmpty && !supportResidentMode {
+                    Button("Verify phone to find neighbors") { showingNeighborVerification = true }
+                        .buttonStyle(.bordered).tint(.cyan)
+                }
                 HStack(
                     spacing: 10
                 ) {
@@ -1962,9 +1973,18 @@ struct ContactView: View {
                 lineWidth: 1
             )
         }
-        .task(
-            id: neighborSearchText
-        ) {
+        .sheet(isPresented: $showingNeighborVerification) {
+            EventAccessVerificationView(residentId: residentId) { token in
+                neighborAccessToken = token
+                neighborVerifiedResidentId = residentId
+                showingNeighborVerification = false
+            }
+        }
+        .onChange(of: residentId) { _ in
+            neighborAccessToken = ""; neighborVerifiedResidentId = 0
+            selectedNeighbor = nil; neighborSearchResults = []; neighborSearchText = ""
+        }
+        .task(id: "\(residentId)-\(validNeighborToken)-\(neighborSearchText)") {
 
             await searchNeighbors()
         }
@@ -2529,6 +2549,11 @@ struct ContactView: View {
             return
         }
 
+        guard !validNeighborToken.isEmpty else {
+            neighborSearchResults = []
+            neighborSearchError = supportResidentMode ? "Neighbor search is disabled in support preview." : "Verify your phone to search your community."
+            return
+        }
         neighborSearchLoading = true
         neighborSearchError = ""
 
@@ -2567,8 +2592,8 @@ struct ContactView: View {
                 url: url
             )
 
-            request.httpMethod =
-            "GET"
+            request.httpMethod = "GET"
+            request.setValue("Bearer \(validNeighborToken)", forHTTPHeaderField: "Authorization")
 
             request.setValue(
                 "application/json",
@@ -2620,15 +2645,16 @@ struct ContactView: View {
                 return
             }
 
-            neighborSearchResults =
-            decoded.residents ?? []
+            guard !Task.isCancelled, query == neighborSearchText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            neighborSearchResults = decoded.residents ?? []
+            if neighborSearchResults.isEmpty { neighborSearchError = "No matching neighbors." }
 
         } catch is CancellationError {
 
             return
 
         } catch {
-
+            guard !Task.isCancelled else { return }
             neighborSearchResults = []
 
             neighborSearchError =
