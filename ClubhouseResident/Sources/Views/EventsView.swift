@@ -179,6 +179,8 @@ struct EventsView: View {
             }
         }
         .environment(\.communityEventToken, effectiveEventToken)
+        .environment(\.communityEventBoard, isHoaBoardViewActive)
+        .environment(\.communityEventReload, { Task { await viewModel.loadEvents(eventToken: effectiveEventToken, residentId: residentId, isHoaBoardMember: isHoaBoardViewActive) } })
         .onChange(of: supportResidentMode) { _ in
             supportAdmin.clear()
             eventToken = ""
@@ -3180,6 +3182,7 @@ View {
             if event.attendeeCount != nil {
                 CommunityEventRsvpView(event: event)
                     .id(event.uniqueId)
+                CommunityEventManageView(event: event)
             }
         }
         .padding()
@@ -3377,6 +3380,7 @@ Decodable {
     let eventSource: String?
     var attendeeCount: Int?
     var organizerType: String?
+    var createdByResidentId: Int?
     var minimumAttendees: Int?
     var maximumAttendees: Int?
     var rsvpEnabled: Bool?
@@ -3408,6 +3412,7 @@ Decodable {
         case eventSource = "event_source"
         case attendeeCount = "attendee_count"
         case organizerType = "organizer_type"
+        case createdByResidentId = "created_by_resident_id"
         case minimumAttendees = "minimum_attendees"
         case maximumAttendees = "maximum_attendees"
         case rsvpEnabled = "rsvp_enabled"
@@ -4284,6 +4289,18 @@ private extension UIImage {
 
 // Event credentials live in this screen's memory, not in resident preferences.
 // Support previews receive an empty credential and cannot perform writes.
+private struct CommunityEventBoardKey: EnvironmentKey { static let defaultValue = false }
+private struct CommunityEventReloadKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
+private extension EnvironmentValues {
+    var communityEventBoard: Bool {
+        get { self[CommunityEventBoardKey.self] }
+        set { self[CommunityEventBoardKey.self] = newValue }
+    }
+    var communityEventReload: () -> Void {
+        get { self[CommunityEventReloadKey.self] }
+        set { self[CommunityEventReloadKey.self] = newValue }
+    }
+}
 private struct CommunityEventTokenKey: EnvironmentKey {
     static let defaultValue = ""
 }
@@ -4482,5 +4499,72 @@ private struct CommunityEventRsvpView: View {
             going = join
             if !join { guests = 0 }
         } catch let failure { error = failure.localizedDescription }
+    }
+}
+
+private struct CommunityEventManageView: View {
+    let event: NeighborhoodEvent
+    @Environment(\.communityEventToken) private var token
+    @Environment(\.communityEventBoard) private var board
+    @Environment(\.communityEventReload) private var reload
+    @AppStorage("residentId") private var residentId = 0
+    @State private var editing = false
+    @State private var cancelling = false
+    @State private var notify = true
+    @State private var busy = false
+    @State private var error = ""
+    @State private var title = ""
+    @State private var details = ""
+    @State private var address = ""
+    @State private var start = Date()
+    @State private var end = Date()
+    private var owner: Bool { event.organizerType == "resident" && event.createdByResidentId == residentId }
+    var body: some View {
+        if !token.isEmpty && event.eventSource == "hoa_event" && event.status == "published" && !event.isPast && (owner || board) {
+            VStack(alignment: .leading, spacing: 8) {
+                if owner || (board && event.organizerType == "board") {
+                    Button("Edit event") {
+                        title = event.title; details = event.eventDescription ?? ""; address = event.address ?? ""
+                        start = event.startsAt; end = event.endsAt ?? start.addingTimeInterval(3600); editing = true
+                    }.buttonStyle(.bordered).tint(.cyan)
+                }
+                Button("Cancel event", role: .destructive) { cancelling = true }.buttonStyle(.bordered)
+                if !error.isEmpty { Text(error).foregroundStyle(.orange).font(.caption) }
+            }.disabled(busy)
+            .sheet(isPresented: $editing) {
+                NavigationStack {
+                    Form {
+                        TextField("Title", text: $title)
+                        TextField("Description", text: $details, axis: .vertical)
+                        TextField("Location", text: $address)
+                        DatePicker("Starts", selection: $start)
+                        DatePicker("Ends", selection: $end)
+                        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                        Button("Save changes") {
+                            let f = ISO8601DateFormatter()
+                            Task { await submit(["action":"edit","title":title,"description":details,"address":address,"starts_at":f.string(from:start),"ends_at":f.string(from:end)]) }
+                        }.disabled(busy || title.isEmpty || end <= start)
+                    }.navigationTitle("Edit event").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { editing = false }.disabled(busy) } }
+                }
+            }
+            .sheet(isPresented: $cancelling) {
+                NavigationStack {
+                    Form {
+                        Text("Cancel \(event.title)? RSVP history will be retained.")
+                        Toggle("Notify confirmed attendees", isOn: $notify)
+                        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                        Button("Confirm cancellation", role: .destructive) { Task { await submit(["action":"cancel","confirm":true,"notify":notify]) } }.disabled(busy)
+                    }.navigationTitle("Cancel event").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Keep event") { cancelling = false }.disabled(busy) } }
+                }
+            }
+        }
+    }
+    @MainActor private func submit(_ payload: [String: Any]) async {
+        busy = true; error = ""; defer { busy = false }
+        do {
+            let result = try await CommunityEventAccess.request("\(residentId)/community-events/\(event.id)/manage", body: payload, token: token)
+            guard result["success"] as? Bool == true else { error = "Event update not confirmed."; return }
+            editing = false; cancelling = false; reload()
+        } catch { self.error = error.localizedDescription }
     }
 }
