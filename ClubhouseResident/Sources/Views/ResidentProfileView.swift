@@ -86,7 +86,7 @@ struct ResidentProfileView: View {
     @State private var completedProjectsLoading = false
     @State private var completedProjectsError = ""
 
-    @State private var selectedNeighborService = "Nearby Neighbors"
+    @State private var selectedNeighborService = "All Services"
     @State private var selectedNeighborVendor = "All Vendors"
     @State private var neighborVendors: [Vendor] = []
     @State private var isLoadingNeighborVendors = false
@@ -267,7 +267,7 @@ struct ResidentProfileView: View {
         }
 
         return [
-            "Nearby Neighbors"
+            "All Services"
         ] +
         Array(
             Set(cleaned)
@@ -285,7 +285,7 @@ struct ResidentProfileView: View {
             vendor in
 
             if selectedNeighborService ==
-            "Nearby Neighbors" {
+            "All Services" {
 
                 return true
             }
@@ -337,7 +337,7 @@ struct ResidentProfileView: View {
     private var filteredNeighborProjects: [NeighborVendorProject] {
         neighborProjects
         .filter { project in
-            let serviceMatches = selectedNeighborService == "Nearby Neighbors" || project.service == selectedNeighborService
+            let serviceMatches = selectedNeighborService == "All Services" || project.service == selectedNeighborService
             let vendorMatches = selectedNeighborVendor == "All Vendors" || project.vendorName == selectedNeighborVendor
             return serviceMatches && vendorMatches
         }
@@ -1410,7 +1410,7 @@ spacing: 14
 ) {
 
 Group {
-    if neighborhoodName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Marina Vista Estates") == .orderedSame,
+    if profileAreaName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Marina Vista Estates") == .orderedSame,
        let url = URL(string: "https://res.cloudinary.com/drna15e8q/image/upload/v1796879335/Marina_Vista_Poolside_Sunset_Poster_iz5qxg.png") {
         AsyncImage(url: url) { phase in
             switch phase {
