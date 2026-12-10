@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 import MapKit
 
 // MARK: - Apple Maps Address Autocomplete
@@ -1053,6 +1054,7 @@ struct SignupView: View {
         verificationCode = ""
         verificationMessage = ""
         residentBoardAccessToken = ""
+        ResidentDirectoryCredential.save("")
     }
 
     // MARK: - Twilio Verification Requests
@@ -1227,6 +1229,7 @@ struct SignupView: View {
 
                 verifiedPhone = normalizedPhone
                 residentBoardAccessToken = decoded?.board_access_token ?? ""
+                ResidentDirectoryCredential.save(decoded?.resident_directory_token ?? "")
                 verificationMessage =
                 "Your mobile number has been verified."
                 errorMessage = ""
@@ -1348,6 +1351,7 @@ struct SignupView: View {
                 residentNeighborhoodName = ""
                 residentBoardOfDirectors = false
                 residentBoardAccessToken = ""
+        ResidentDirectoryCredential.save("")
 
                 VendorPushRegistration
                 .requestAuthorization()
@@ -1801,6 +1805,7 @@ struct VerificationResponse: Codable {
     let success: Bool?
     let verified: Bool?
     let board_access_token: String?
+    let resident_directory_token: String?
     let status: String?
     let phone: String?
     let message: String?
@@ -1827,4 +1832,35 @@ struct ResidentAccount: Codable {
     let sms_verified: Bool
 
     let board_of_directors: Bool?
+}
+
+enum ResidentDirectoryCredential {
+    private static var query: [String: Any] {
+        [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"com.clubhouselinks.directory",kSecAttrAccount as String:"resident"]
+    }
+    static func save(_ token: String) {
+        SecItemDelete(query as CFDictionary)
+        guard !token.isEmpty else { return }
+        var item = query
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(item as CFDictionary,nil)
+    }
+    static func token(for residentId: Int) -> String {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary,&result) == errSecSuccess,
+              let data = result as? Data, let token = String(data:data,encoding:.utf8) else { return "" }
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return "" }
+        var payload = String(parts[1]).replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")
+        while payload.count % 4 != 0 { payload += "=" }
+        guard let bytes = Data(base64Encoded:payload),
+              let claims = (try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],
+              claims["sub"] as? String == String(residentId),
+              let exp = claims["exp"] as? Double, exp > Date().timeIntervalSince1970 else { return "" }
+        return token
+    }
 }
