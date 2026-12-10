@@ -4386,6 +4386,10 @@ private struct CommunityEventRsvpView: View {
     @State private var busy = false
     @State private var error = ""
     @State private var updatedCount: Int?
+    @State private var showingAttendees = false
+    @State private var attendeeNames: [String] = []
+    @State private var attendeeError = ""
+    @State private var attendeeLoading = false
     private var count: Int { updatedCount ?? event.attendeeCount ?? 0 }
     private var closed: Bool { event.startsAt <= Date() || (event.rsvpDeadline.map { $0 <= Date() } ?? false) }
     private var path: String { "\(residentId)/community-events/\(event.id)/rsvp" }
@@ -4393,13 +4397,46 @@ private struct CommunityEventRsvpView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(event.organizerType == "resident" ? "Resident-organized event" : "Official community event")
                 .font(.caption.bold()).foregroundStyle(.cyan)
-            Label("\(count) people attending", systemImage: "person.2.fill")
-                .font(.headline).foregroundStyle(.cyan)
+            Button {
+                showingAttendees = true
+            } label: {
+                HStack {
+                    Label(count == 1 ? "1 person attending" : "\(count) people attending", systemImage: "person.2.fill")
+                    Image(systemName: "chevron.right").font(.caption)
+                }.font(.headline).foregroundStyle(.cyan)
+            }.buttonStyle(.plain)
+            .sheet(isPresented: $showingAttendees) {
+                NavigationStack {
+                    List {
+                        if attendeeLoading { ProgressView() }
+                        else if !attendeeError.isEmpty { Text(attendeeError) }
+                        else if attendeeNames.isEmpty { Text("No attendees yet.") }
+                        else { ForEach(Array(attendeeNames.enumerated()), id: \.offset) { item in Text(item.element) } }
+                    }
+                    .navigationTitle("Event attendees")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showingAttendees = false } } }
+                    .task {
+                        attendeeNames = []; attendeeError = ""
+                        guard !token.isEmpty else { attendeeError = "Verify your phone in Events to view attendees."; return }
+                        attendeeLoading = true
+                        defer { attendeeLoading = false }
+                        do {
+                            let result = try await CommunityEventAccess.request("\(residentId)/community-events/\(event.id)/attendees", token: token)
+                            let rows = result["attendees"] as? [[String: Any]] ?? []
+                            attendeeNames = rows.map { row in
+                                let name = row["name"] as? String ?? "Resident"
+                                let guests = row["guest_count"] as? Int ?? 0
+                                return guests > 0 ? "\(name) + \(guests) guest(s)" : name
+                            }
+                        } catch { attendeeError = error.localizedDescription }
+                    }
+                }
+            }
             if let minimum = event.minimumAttendees {
                 Text(count >= minimum ? "Minimum attendance reached" : "\(minimum - count) more needed to reach \(minimum)")
                     .font(.caption).foregroundStyle(.white)
             }
-            if let maximum = event.maximumAttendees { Text("Capacity: \(maximum)").font(.caption) }
+            if let maximum = event.maximumAttendees { Text("Capacity: \(maximum)").font(.caption).foregroundStyle(.white) }
             if (!supportMode || !token.isEmpty) && event.rsvpEnabled == true && event.status == "published" {
                 if token.isEmpty {
                     if !closed { Text("Verify your phone above to RSVP.").font(.caption) }
