@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FlyingBirdHeroView: View {
+    let address: String
     let completedProjects: [ResidentCompletedProject]
     let completedProjectsLoading: Bool
     let completedProjectsError: String
@@ -9,10 +10,12 @@ struct FlyingBirdHeroView: View {
     @State private var showStartService = false
 
     init(
+    address: String = "",
     completedProjects: [ResidentCompletedProject] = [],
     completedProjectsLoading: Bool = false,
     completedProjectsError: String = ""
     ) {
+        self.address = address
         self.completedProjects = completedProjects
         self.completedProjectsLoading = completedProjectsLoading
         self.completedProjectsError = completedProjectsError
@@ -71,33 +74,12 @@ struct FlyingBirdHeroView: View {
 
                 } else {
 
-                    /*
-                     * New normal Start Your Next
-                     * Project animation.
-                     *
-                     * This replaces the old
-                     * waving bird only.
-                     */
-                    LoopingBirdVideoView(
-                        resourceName:
-                        "clubhouse-bird-newproject",
-                        fileExtension:
-                        "mp4"
-                    )
-                    .frame(
-                        maxWidth: .infinity
-                    )
-                    .frame(height: 260)
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: 22
-                        )
-                    )
-                    .allowsHitTesting(false)
-                    .transition(
-                        .opacity
-                        .combined(with: .scale)
-                    )
+                    AppleLookAroundCard(address: address, height: 260)
+                        .id(address)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
+                        .transition(.opacity.combined(with: .scale))
                 }
             }
             .animation(
