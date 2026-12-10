@@ -140,11 +140,10 @@ struct ContactView: View {
 
     @State
     private var neighborSearchError = ""
-    @State private var neighborAccessToken = ""
-    @State private var neighborVerifiedResidentId = 0
-    @State private var showingNeighborVerification = false
+    @ObservedObject private var directoryAdmin = SupportAdminAccess.shared
     private var validNeighborToken: String {
-        !supportResidentMode && neighborVerifiedResidentId == residentId ? neighborAccessToken : ""
+        if supportResidentMode { return vendorId == 35 && directoryAdmin.valid(for: residentId) ? directoryAdmin.eventToken : "" }
+        return ResidentDirectoryCredential.token(for: residentId)
     }
 
 
@@ -1396,10 +1395,6 @@ struct ContactView: View {
                     .cyan
                 )
 
-                if validNeighborToken.isEmpty && !supportResidentMode {
-                    Button("Verify phone to find neighbors") { showingNeighborVerification = true }
-                        .buttonStyle(.bordered).tint(.cyan)
-                }
                 HStack(
                     spacing: 10
                 ) {
@@ -1973,15 +1968,7 @@ struct ContactView: View {
                 lineWidth: 1
             )
         }
-        .sheet(isPresented: $showingNeighborVerification) {
-            EventAccessVerificationView(residentId: residentId) { token in
-                neighborAccessToken = token
-                neighborVerifiedResidentId = residentId
-                showingNeighborVerification = false
-            }
-        }
         .onChange(of: residentId) { _ in
-            neighborAccessToken = ""; neighborVerifiedResidentId = 0
             selectedNeighbor = nil; neighborSearchResults = []; neighborSearchText = ""
         }
         .task(id: "\(residentId)-\(validNeighborToken)-\(neighborSearchText)") {
@@ -2551,7 +2538,7 @@ struct ContactView: View {
 
         guard !validNeighborToken.isEmpty else {
             neighborSearchResults = []
-            neighborSearchError = supportResidentMode ? "Neighbor search is disabled in support preview." : "Verify your phone to search your community."
+            neighborSearchError = supportResidentMode ? "Enable administrator access in Events to search neighbors." : "Sign in again to refresh your resident session."
             return
         }
         neighborSearchLoading = true
