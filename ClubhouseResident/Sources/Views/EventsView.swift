@@ -1493,12 +1493,13 @@ View {
 
             if let selectedEventImage {
 
-                Image(
-                    uiImage:
-                    selectedEventImage
-                )
-                .resizable()
-                .scaledToFill()
+                GeometryReader { geometry in
+                    Image(uiImage: selectedEventImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                }
                 .frame(
                     maxWidth:
                     .infinity
@@ -2096,9 +2097,11 @@ View {
                 let image
                 ):
 
-                    image
-                    .resizable()
-                    .scaledToFill()
+                    GeometryReader { geometry in
+    image.resizable().scaledToFill()
+        .frame(width: geometry.size.width, height: geometry.size.height)
+        .clipped()
+}
 
                 case .failure:
 
@@ -2989,9 +2992,11 @@ View {
                     let image
                     ):
 
-                        image
-                        .resizable()
-                        .scaledToFill()
+                        GeometryReader { geometry in
+    image.resizable().scaledToFill()
+        .frame(width: geometry.size.width, height: geometry.size.height)
+        .clipped()
+}
 
                     case .failure:
 
