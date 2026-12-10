@@ -4394,6 +4394,7 @@ struct EventAccessVerificationView: View {
 
 private struct CommunityEventRsvpView: View {
     let event: NeighborhoodEvent
+    @ObservedObject private var directoryAdmin = SupportAdminAccess.shared
     @Environment(\.communityEventToken) private var token
     @AppStorage("residentId") private var residentId = 0
     @AppStorage("supportResidentMode") private var supportMode = false
@@ -4423,19 +4424,42 @@ private struct CommunityEventRsvpView: View {
                 }.font(.headline).foregroundStyle(.cyan)
             }.buttonStyle(.plain)
             .sheet(isPresented: $showingAttendees) {
-                NavigationStack {
-                    List {
-                        if attendeeLoading { ProgressView() }
-                        else if !attendeeError.isEmpty { Text(attendeeError) }
-                        else if attendeeNames.isEmpty { Text("No attendees yet.") }
-                        else { ForEach(Array(attendeeNames.enumerated()), id: \.offset) { item in Text(item.element) } }
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Label("Who's attending", systemImage: "person.2.fill").font(.title2.bold()).foregroundStyle(.cyan)
+                        Spacer()
+                        Button("Done") { showingAttendees = false }.foregroundStyle(.cyan)
                     }
-                    .navigationTitle("Event attendees")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { showingAttendees = false } } }
-                    .task {
+                    Text(event.title).font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                    Divider()
+                    if supportMode && !directoryAdmin.valid(for: residentId) {
+                        CommunitySupportReadAuthorization(residentId: residentId)
+                    } else if attendeeLoading { ProgressView().tint(.cyan) }
+                    else if !attendeeError.isEmpty { Text(attendeeError).foregroundStyle(.orange) }
+                    else if attendeeNames.isEmpty { Text("No attendees yet.").foregroundStyle(.white) }
+                    else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(Array(attendeeNames.enumerated()), id: \.offset) { item in
+                                    Label(item.element, systemImage: "person.crop.circle.fill").foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(LinearGradient(colors: [Color(red: 0.04, green: 0.17, blue: 0.23), Color(red: 0.20, green: 0.07, blue: 0.29)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .preferredColorScheme(.dark)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                    .task(id: directoryAdmin.eventToken) {
                         attendeeNames = []; attendeeError = ""
-                        let readToken = supportMode ? token : (token.isEmpty ? ResidentDirectoryCredential.token(for: residentId) : token)
-                        guard !readToken.isEmpty else { attendeeError = supportMode ? "Enable administrator access in Events." : "Sign in again to refresh your resident session."; return }
+                        let readToken = supportMode ? (directoryAdmin.valid(for: residentId) ? directoryAdmin.eventToken : "") : (token.isEmpty ? ResidentDirectoryCredential.token(for: residentId) : token)
+                        guard !readToken.isEmpty else { attendeeError = supportMode ? "Authorize this support session to view attendees." : "Sign in again to refresh your resident session."; return }
                         attendeeLoading = true
                         defer { attendeeLoading = false }
                         do {
@@ -4448,7 +4472,6 @@ private struct CommunityEventRsvpView: View {
                             }
                         } catch { attendeeError = error.localizedDescription }
                     }
-                }
             }
             if let minimum = event.minimumAttendees {
                 Text(count >= minimum ? "Minimum attendance reached" : "\(minimum - count) more needed to reach \(minimum)")
