@@ -124,6 +124,11 @@ struct ContactView: View {
 
     @State
     private var neighborRequestMessage = ""
+    @State private var referenceVendors: [Vendor] = []
+    @State private var referenceVendorId = 0
+    @State private var referenceLoading = false
+    @State private var neighborSending = false
+
     @State
     private var neighborSearchText = ""
 
@@ -1671,11 +1676,19 @@ struct ContactView: View {
                         )
                     )
 
-                    /*
-                     * Tomorrow this button can call the
-                     * neighbor-contact-request POST endpoint
-                     * using selectedNeighbor.id.
-                     */
+                    if referenceLoading {
+                        ProgressView("Loading reference vendors…").tint(.white)
+                    } else if referenceVendors.isEmpty {
+                        Text("No eligible vendor references found for this neighbor.")
+                            .foregroundStyle(.white.opacity(0.75))
+                    } else {
+                        Picker("Ask about", selection: $referenceVendorId) {
+                            Text("Choose a vendor").tag(0)
+                            ForEach(referenceVendors) { vendor in
+                                Text(vendor.company_name).tag(vendor.id)
+                            }
+                        }.tint(.cyan)
+                    }
                     Button {
 
                         Task {
@@ -1724,6 +1737,9 @@ struct ContactView: View {
                     .buttonStyle(
                         .plain
                     )
+                    .disabled(referenceVendorId == 0 || referenceLoading || neighborSending || supportResidentMode)
+                    .opacity(referenceVendorId == 0 || neighborSending || supportResidentMode ? 0.5 : 1)
+
                 }
 
 
@@ -1972,6 +1988,9 @@ struct ContactView: View {
         }
         .onChange(of: residentId) { _ in
             selectedNeighbor = nil; neighborSearchResults = []; neighborSearchText = ""
+        }
+        .task(id: "\(residentId)-\(validNeighborToken)-\(selectedNeighbor?.id ?? 0)") {
+            await loadReferenceVendors()
         }
         .task(id: "\(residentId)-\(validNeighborToken)-\(neighborSearchText)") {
 
@@ -2464,25 +2483,61 @@ struct ContactView: View {
         )
     }
     @MainActor
-    private func sendNeighborContactRequest(
-    to neighbor: NeighborResidentSearchResult
-    ) async {
-
-        guard residentId > 0 else {
-            neighborRequestMessage =
-            "Resident profile not found."
-            return
+    private func loadReferenceVendors() async {
+        referenceVendors = []
+        referenceVendorId = 0
+        guard let neighbor = selectedNeighbor, !validNeighborToken.isEmpty, !supportResidentMode else { return }
+        let account = residentId
+        referenceLoading = true
+        defer { if residentId == account && selectedNeighbor?.id == neighbor.id { referenceLoading = false } }
+        guard let url = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/residents/\(account)/neighbors/\(neighbor.id)/reference-vendors") else { return }
+        do {
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(validNeighborToken)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try JSONDecoder().decode(VendorResponse.self, from: data)
+            guard !Task.isCancelled, residentId == account, selectedNeighbor?.id == neighbor.id else { return }
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), decoded.success == true else {
+                neighborRequestMessage = decoded.error ?? "Unable to load vendor references."
+                return
+            }
+            referenceVendors = decoded.vendors ?? []
+        } catch {
+            if !Task.isCancelled && residentId == account && selectedNeighbor?.id == neighbor.id {
+                neighborRequestMessage = "Unable to load vendor references."
+            }
         }
+    }
 
-        /*
-         * Temporary placeholder.
-         *
-         * Tomorrow this will POST the selected
-         * neighbor's resident ID to the
-         * neighbor-contact-request endpoint.
-         */
-        neighborRequestMessage =
-        "Neighbor selected: \(neighbor.displayName). Contact request sending will be connected tomorrow."
+    @MainActor
+    private func sendNeighborContactRequest(to neighbor: NeighborResidentSearchResult) async {
+        guard !neighborSending, !supportResidentMode, residentId > 0, !validNeighborToken.isEmpty,
+              let vendor = referenceVendors.first(where: { $0.id == referenceVendorId }) else { return }
+        let account = residentId
+        neighborSending = true
+        defer { neighborSending = false }
+        neighborRequestMessage = ""
+        guard let url = URL(string: "https://crm-function-app-5d4de511071d.herokuapp.com/server/resident_function/api/residents/\(account)/neighbor-contact-requests") else { return }
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(validNeighborToken)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["target_resident_id": neighbor.id, "vendor_id": vendor.id])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard residentId == account else { return }
+            let decoded = try JSONDecoder().decode(NeighborContactCreateResponse.self, from: data)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), decoded.success == true else {
+                neighborRequestMessage = decoded.error ?? "Could not send contact request."
+                return
+            }
+            neighborRequestMessage = decoded.message ?? "Contact request sent."
+            selectedNeighbor = nil
+            neighborSearchText = ""
+            await loadNeighborContactRequests()
+        } catch {
+            if residentId == account { neighborRequestMessage = "Unable to send contact request. Refresh before retrying." }
+        }
     }
 
     @MainActor
@@ -2810,6 +2865,9 @@ struct ContactView: View {
             url
         )
 
+        guard !validNeighborToken.isEmpty, !supportResidentMode else { return }
+        request.setValue("Bearer \(validNeighborToken)", forHTTPHeaderField: "Authorization")
+
         request.cachePolicy =
         .reloadIgnoringLocalCacheData
 
@@ -2967,6 +3025,9 @@ struct ContactView: View {
             url:
             url
         )
+
+        guard !validNeighborToken.isEmpty, !supportResidentMode else { return }
+        request.setValue("Bearer \(validNeighborToken)", forHTTPHeaderField: "Authorization")
 
         request.httpMethod =
         "PATCH"
