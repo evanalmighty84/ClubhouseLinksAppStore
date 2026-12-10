@@ -4318,7 +4318,7 @@ private enum CommunityEventAccess {
     }
 }
 
-private struct EventAccessVerificationView: View {
+struct EventAccessVerificationView: View {
     let residentId: Int
     let onVerified: (String) -> Void
     @Environment(\.dismiss) private var dismiss
