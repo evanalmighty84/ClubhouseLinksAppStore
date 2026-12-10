@@ -1935,6 +1935,10 @@ struct VendorDirectoryView: View {
         }
 
 
+        let token = ResidentDirectoryCredential.token(for: residentId)
+        guard !token.isEmpty else { return }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         do {
 
             let (
@@ -1943,10 +1947,7 @@ struct VendorDirectoryView: View {
             ) =
             try await URLSession
             .shared
-            .data(
-                from:
-                url
-            )
+            .data(for: request)
 
 
             guard
@@ -2062,6 +2063,13 @@ struct VendorDirectoryView: View {
                 url:
                 url
             )
+
+            let token = ResidentDirectoryCredential.token(for: residentId)
+            guard !token.isEmpty else {
+                contactRequestError = "Sign in again to send a contact request."
+                return
+            }
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
             request.httpMethod =
             "POST"
