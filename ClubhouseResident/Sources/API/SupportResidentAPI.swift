@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 struct SupportResident: Codable, Identifiable {
     let id: Int
@@ -358,5 +359,32 @@ final class SupportResidentAPI {
         eventToken = token
         boardToken = json["board_access_token"] as? String ?? ""
         expiresAt = Date().addingTimeInterval(14 * 60)
+    }
+}
+
+@MainActor struct CommunitySupportReadAuthorization: View {
+    let residentId: Int
+    @AppStorage("vendorId") private var vendorId = 0
+    @ObservedObject private var access = SupportAdminAccess.shared
+    @State private var key = ""
+    @State private var busy = false
+    @State private var error = ""
+    var body: some View {
+        if vendorId == 35 && !access.valid(for: residentId) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Authorize support session").font(.headline).foregroundStyle(.cyan)
+                Text("Required only for administrator preview. Residents use their normal login.").font(.caption).foregroundStyle(.white.opacity(0.75))
+                SecureField("Administrator key", text: $key).textContentType(.password).padding(12).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(.white)
+                Button("Authorize support") {
+                    Task {
+                        busy = true; error = ""
+                        defer { busy = false; key = "" }
+                        do { try await access.verify(vendorId: vendorId, residentId: residentId, key: key) }
+                        catch { self.error = error.localizedDescription }
+                    }
+                }.buttonStyle(.borderedProminent).tint(.cyan).disabled(busy || key.isEmpty)
+                if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.orange) }
+            }
+        }
     }
 }
